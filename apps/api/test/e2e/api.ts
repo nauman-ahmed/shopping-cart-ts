@@ -19,26 +19,30 @@ export const CABLE = 103;
 
 const schema = readFileSync(join(__dirname, '..', '..', 'db', 'schema.sql'), 'utf8');
 
+async function resetDatabase(): Promise<void> {
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  await client.query(schema);
+  await client.end();
+}
+
 /** Starts the real app against a fresh test database before every test. */
 export function useApi() {
   let app: INestApplication;
   const tokens = new Map<User, string>();
 
   beforeAll(async () => {
+    await resetDatabase(); // the users must exist before logging in, even on a brand-new database
     app = await createApp();
     await app.init();
     for (const user of [ANNA, BEN]) {
       const res = await request(app.getHttpServer()).post('/auth/login').send(user);
+      if (res.status !== 200) throw new Error(`Test login failed for ${user.email}: ${res.status} ${JSON.stringify(res.body)}`);
       tokens.set(user, res.body.accessToken);
     }
   });
 
-  beforeEach(async () => {
-    const client = new Client({ connectionString: process.env.DATABASE_URL });
-    await client.connect();
-    await client.query(schema);
-    await client.end();
-  });
+  beforeEach(resetDatabase);
 
   afterAll(() => app.close());
 
