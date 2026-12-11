@@ -98,7 +98,7 @@ The `Dockerfile` builds one small image (Node 22 Alpine, production dependencies
 | `DB_SETUP` | `if-empty` creates the tables and demo data on a new database (the image's default); `reset` starts from the demo data on every start |
 | `WEB_DIST` | Folder with the React build to serve (set in the image) |
 
-**Live demo on Render:** `render.yaml` describes the web service and a PostgreSQL database. In the Render dashboard choose *New → Blueprint* and pick this repository; Render generates `JWT_SECRET`, connects the database and deploys every push to `main`. On the free plan the service sleeps when idle, so the first request after a while takes a few seconds.
+**Live demo on Render:** `render.yaml` describes the web service and a PostgreSQL database. In the Render dashboard choose *New → Blueprint* and pick this repository; Render generates `JWT_SECRET`, connects the database and deploys every push to `main`. On the free plan the service sleeps after 15 idle minutes, so the first request after that takes up to a minute. Render's free database expires after 30 days; for a demo that stays up longer, delete the `databases` entry and set `DATABASE_URL` to any hosted PostgreSQL (e.g. a free Neon database, with `?sslmode=require`).
 
 ## Endpoints
 
