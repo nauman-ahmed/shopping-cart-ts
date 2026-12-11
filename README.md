@@ -9,9 +9,9 @@ It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping
 ## Tech stack
 
 - **Frontend:** React 19, TypeScript, Vite, React Router, TanStack Query for server state, plain CSS with light and dark mode
-- **API:** NestJS 11, TypeScript (strict mode), Zod for request validation
+- **API:** NestJS 11, TypeScript (strict mode), Zod for request validation, OpenAPI docs with Swagger UI
 - **Database:** PostgreSQL with plain SQL through `pg`. There's no ORM, so the mapping between aggregates and tables is explicit.
-- **Tests:** 80 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
+- **Tests:** 83 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
 - **CI:** GitHub Actions with a PostgreSQL service container
 
 ## Run it
@@ -72,6 +72,11 @@ curl -X POST localhost:3000/orders/1/payments -H "Authorization: Bearer $TOKEN" 
 ```
 
 ## Endpoints
+
+**Interactive docs:** with the API running, open **http://localhost:3000/docs** (Swagger UI) or get the raw spec at `/docs/openapi.json`. Log in with `POST /auth/login`, click **Authorize**, paste the token, and try every endpoint from the browser.
+
+The docs are generated from the same **Zod schemas** that validate the requests. The response schemas are strict, and `test/e2e/contract.test.ts` checks the real responses against them, so a field that is added or renamed without updating the docs fails the build.
+
 
 | Method | Path | Status |
 |---|---|---|
@@ -148,7 +153,7 @@ POST /orders/:id/payments
 - [x] JWT authentication
 - [ ] Refresh tokens in an httpOnly cookie, and rate limiting on login
 - [x] React + TypeScript frontend (products, cart, checkout, order history)
-- [ ] OpenAPI / Swagger documentation
+- [x] OpenAPI / Swagger documentation, checked by contract tests
 - [ ] Outbox worker that publishes events asynchronously
 - [ ] An AI feature behind a port, e.g. natural-language product search
 - [ ] Docker image for the API and a live demo
