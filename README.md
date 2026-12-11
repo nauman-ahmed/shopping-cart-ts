@@ -1,0 +1,116 @@
+# Shopping Cart & Checkout (TypeScript)
+
+A shopping cart and checkout REST API built with **NestJS, TypeScript and PostgreSQL**, structured with **strict Domain-Driven Design**.
+
+It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping-cart-php). The domain model, the use cases and the HTTP API are the same; only the language and framework changed. Because the domain and application layers don't depend on any framework, they moved over almost one-to-one.
+
+## Tech stack
+
+- **API:** NestJS 11, TypeScript (strict mode), Zod for request validation
+- **Database:** PostgreSQL with plain SQL through `pg`. There's no ORM, so the mapping between aggregates and tables is explicit.
+- **Tests:** Jest and Supertest, with 65 tests: unit, architecture and end-to-end against a real database
+- **CI:** GitHub Actions with a PostgreSQL service container
+
+## Run it
+
+You need Node 20+ and PostgreSQL. Use a local install, or `docker compose up -d`.
+
+```bash
+npm install
+cp apps/api/.env.example apps/api/.env     # adjust DATABASE_URL if needed
+cd apps/api
+npm run db:reset                           # tables + demo data
+npm run dev                                # http://localhost:3000
+npm test                                   # needs the shopping_cart_test database
+```
+
+**Demo data:**
+- Users: 25 (Anna) and 26 (Ben)
+- Products: 101 Wireless Mouse €25 (50 in stock), 102 Laptop €999 (1 in stock), 103 USB-C Cable €9 (0 in stock)
+
+For now, "login" means sending the header `X-User-Id: 25`. JWT authentication is the next step on the roadmap.
+
+```bash
+curl -X POST localhost:3000/cart/items -H 'X-User-Id: 25' -H 'Content-Type: application/json' -d '{"productId":101,"quantity":2}'
+curl -X POST localhost:3000/checkout -H 'X-User-Id: 25'
+curl -X POST localhost:3000/orders/1/payments -H 'X-User-Id: 25' -H 'Content-Type: application/json' -d '{"succeed":true}'
+```
+
+## Endpoints
+
+| Method | Path | Status |
+|---|---|---|
+| GET | `/products` | 200 (no login needed) |
+| GET | `/cart` | 200 |
+| POST | `/cart/items` `{"productId":101,"quantity":2}` | 201 new / 200 already in cart |
+| PATCH | `/cart/items/:id` `{"quantity":3}` | 200 / 404 |
+| DELETE | `/cart/items/:id` | 204 |
+| DELETE | `/cart/items` | 204 |
+| POST | `/checkout` | 201 / 400 empty / 409 out of stock |
+| GET | `/orders` | 200 |
+| GET | `/orders/:id` | 200 / 403 / 404 |
+| POST | `/orders/:id/payments` `{"succeed":true}` | 201 / 404 / 409 (fake payment provider) |
+
+Every error has the same JSON shape: `{"error": "INSUFFICIENT_STOCK", "message": "...", ...details}`.
+
+## Architecture
+
+Five modules (bounded contexts). Each one has the same four layers:
+
+```
+apps/api/src/<module>/
+  domain/          aggregates, value objects, repository interfaces, domain events, errors
+                   -> plain TypeScript: no NestJS, no pg, no other modules
+  application/     use cases, ports (interfaces the use case needs), event handlers
+  infrastructure/  PostgreSQL repositories, SQL read models, adapters that implement the ports
+  ui/              NestJS controllers: HTTP -> use case -> JSON
+
+Modules: catalog  cart  inventory  ordering  payment   (+ identity for the login check)
+shared/  domain: Money (integer cents), Quantity, Totals, typed ids, AggregateRoot
+         infrastructure: Database (transactions via AsyncLocalStorage), outbox event bus, optimistic locking
+```
+
+**Dependency rule:** `ui → application → domain ← infrastructure`. The test in `test/unit/architecture.test.ts` checks it on every run.
+
+**No framework in the core:** domain and application classes have no decorators. The `*.module.ts` files are the composition root, where Nest builds each class with `useFactory` and plugs the adapters into the ports.
+
+### How the modules work together
+
+```
+POST /checkout                                    (one database transaction)
+  ordering  CheckoutService
+     ├─ CheckoutSource port ──► CartCheckoutSource ──► cart's read model (current prices)
+     ├─ Order.place()  records  OrderPlaced
+     └─ EventBus.publish(OrderPlaced)
+            ├─ outbox_events  ← stored as JSON in the same transaction
+            ├─ inventory  StockReservationHandler.onOrderPlaced  → Stock.reserve()   (throws → rollback)
+            └─ cart       CheckOutCartWhenOrderPlaced           → Cart.checkOut()
+
+POST /orders/:id/payments
+  payment   PaymentService
+     ├─ Orders port ──► OrderingAdapter ──► ordering's OrderQueries / OrderPaymentService
+     └─ ordering confirms or cancels the Order → OrderConfirmed / OrderCancelled
+            └─ inventory  confirmSale() / release()
+```
+
+### Design decisions
+
+- **Money as integer cents**, never floating point.
+- **Prices come from the catalog, never from the client.** Order lines keep a snapshot of the name and price at purchase time.
+- **The order state machine** goes `PENDING_PAYMENT → CONFIRMED | CANCELLED`. Any other transition returns 409.
+- **No overselling, even under concurrency:**
+  - optimistic locking with a version column on stock and orders
+  - `SELECT … FOR UPDATE` on the active cart
+  - a `CHECK (available >= 0)` constraint as the last line of defence
+  - an end-to-end test fires two parallel checkouts for the last laptop, and exactly one wins
+- **Transactional outbox:** domain events are stored in the same transaction as the change, ready for a worker to forward them to a message broker.
+- **Not found and not yours look the same** for payments, so other customers' order ids aren't revealed.
+
+## Roadmap
+
+- [ ] JWT authentication instead of the `X-User-Id` header
+- [ ] React + TypeScript frontend (products, cart, checkout, order history)
+- [ ] OpenAPI / Swagger documentation
+- [ ] Outbox worker that publishes events asynchronously
+- [ ] An AI feature behind a port, e.g. natural-language product search
+- [ ] Docker image for the API and a live demo

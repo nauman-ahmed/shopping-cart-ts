@@ -1,0 +1,12 @@
+# PostgreSQL for local development: docker compose up -d
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shopping_cart
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./apps/api/db/create-test-db.sql:/docker-entrypoint-initdb.d/01-test-db.sql:ro
