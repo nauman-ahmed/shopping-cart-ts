@@ -1,5 +1,7 @@
 # Shopping Cart & Checkout (TypeScript)
 
+[![tests](https://github.com/nauman-ahmed/shopping-cart-ts/actions/workflows/tests.yml/badge.svg)](https://github.com/nauman-ahmed/shopping-cart-ts/actions/workflows/tests.yml)
+
 A shopping cart and checkout REST API built with **NestJS, TypeScript and PostgreSQL**, structured with **strict Domain-Driven Design**.
 
 It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping-cart-php). The domain model, the use cases and the HTTP API are the same; only the language and framework changed. Because the domain and application layers don't depend on any framework, they moved over almost one-to-one.
