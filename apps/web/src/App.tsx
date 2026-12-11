@@ -3,7 +3,9 @@ import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import type { ApiClient } from './api/client';
 import { SessionProvider } from './api/session';
 import { Layout } from './components/Layout';
+import { RequireAuth } from './components/RequireAuth';
 import { CartPage } from './pages/CartPage';
+import { LoginPage } from './pages/LoginPage';
 import { OrderPage } from './pages/OrderPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { ProductsPage } from './pages/ProductsPage';
@@ -13,9 +15,10 @@ export const routes = [
     element: <Layout />,
     children: [
       { path: '/', element: <ProductsPage /> },
-      { path: '/cart', element: <CartPage /> },
-      { path: '/orders', element: <OrdersPage /> },
-      { path: '/orders/:id', element: <OrderPage /> },
+      { path: '/login', element: <LoginPage /> },
+      { path: '/cart', element: <RequireAuth><CartPage /></RequireAuth> },
+      { path: '/orders', element: <RequireAuth><OrdersPage /></RequireAuth> },
+      { path: '/orders/:id', element: <RequireAuth><OrderPage /></RequireAuth> },
     ],
   },
 ];

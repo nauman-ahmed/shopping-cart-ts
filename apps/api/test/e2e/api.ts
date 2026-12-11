@@ -5,11 +5,14 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 process.env.DATABASE_URL ??= 'postgres://localhost/shopping_cart_test';
+process.env.JWT_SECRET ??= 'test-secret-that-is-long-enough-for-hs256';
 
 import { createApp } from '../../src/app';
 
-export const ANNA = '25';
-export const BEN = '26';
+/** Demo accounts from db/schema.sql. Tests log in once and reuse the tokens. */
+export const ANNA = { email: 'anna@example.com', password: 'anna-demo-password' };
+export const BEN = { email: 'ben@example.com', password: 'ben-demo-password' };
+type User = typeof ANNA;
 export const MOUSE = 101;
 export const LAPTOP = 102;
 export const CABLE = 103;
@@ -19,10 +22,15 @@ const schema = readFileSync(join(__dirname, '..', '..', 'db', 'schema.sql'), 'ut
 /** Starts the real app against a fresh test database before every test. */
 export function useApi() {
   let app: INestApplication;
+  const tokens = new Map<User, string>();
 
   beforeAll(async () => {
     app = await createApp();
     await app.init();
+    for (const user of [ANNA, BEN]) {
+      const res = await request(app.getHttpServer()).post('/auth/login').send(user);
+      tokens.set(user, res.body.accessToken);
+    }
   });
 
   beforeEach(async () => {
@@ -35,14 +43,16 @@ export function useApi() {
   afterAll(() => app.close());
 
   const http = () => request(app.getHttpServer());
+  const auth = (user: User) => `Bearer ${tokens.get(user)}`;
 
   return {
-    get: (path: string, user?: string) => (user ? http().get(path).set('X-User-Id', user) : http().get(path)),
-    post: (path: string, user: string, body?: object) => http().post(path).set('X-User-Id', user).send(body),
-    patch: (path: string, user: string, body: object) => http().patch(path).set('X-User-Id', user).send(body),
-    delete: (path: string, user: string) => http().delete(path).set('X-User-Id', user),
+    get: (path: string, user?: User) => (user ? http().get(path).set('Authorization', auth(user)) : http().get(path)),
+    post: (path: string, user: User, body?: object) => http().post(path).set('Authorization', auth(user)).send(body),
+    patch: (path: string, user: User, body: object) => http().patch(path).set('Authorization', auth(user)).send(body),
+    delete: (path: string, user: User) => http().delete(path).set('Authorization', auth(user)),
     raw: http,
-    addToCart: async (user: string, productId: number, quantity: number) =>
-      (await http().post('/cart/items').set('X-User-Id', user).send({ productId, quantity })).body as { id: number },
+    token: (user: User) => tokens.get(user) ?? '',
+    addToCart: async (user: User, productId: number, quantity: number) =>
+      (await http().post('/cart/items').set('Authorization', auth(user)).send({ productId, quantity })).body as { id: number },
   };
 }

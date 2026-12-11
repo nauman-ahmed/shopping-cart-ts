@@ -11,7 +11,7 @@ It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping
 - **Frontend:** React 19, TypeScript, Vite, React Router, TanStack Query for server state, plain CSS with light and dark mode
 - **API:** NestJS 11, TypeScript (strict mode), Zod for request validation
 - **Database:** PostgreSQL with plain SQL through `pg`. There's no ORM, so the mapping between aggregates and tables is explicit.
-- **Tests:** 65 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and 8 frontend tests with Vitest and Testing Library
+- **Tests:** 80 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
 - **CI:** GitHub Actions with a PostgreSQL service container
 
 ## Run it
@@ -38,10 +38,23 @@ npm test
 If port 3000 is taken, start the API with `PORT=3001 npm run dev` and the frontend with `API_URL=http://localhost:3001 npm run dev`.
 
 **Demo data:**
-- Users: 25 (Anna) and 26 (Ben)
+- Users: `anna@example.com` / `anna-demo-password` and `ben@example.com` / `ben-demo-password` (the login page also has one-click demo buttons)
 - Products: 101 Wireless Mouse €25 (50 in stock), 102 Laptop €999 (1 in stock), 103 USB-C Cable €9 (0 in stock)
 
-For now, "login" means sending the header `X-User-Id: 25`. In the frontend you pick Anna or Ben in the header. JWT authentication is the next step on the roadmap.
+Log in to get an access token, then send it as `Authorization: Bearer <token>`:
+
+```bash
+TOKEN=$(curl -s -X POST localhost:3000/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"anna@example.com","password":"anna-demo-password"}' | node -pe 'JSON.parse(fs.readFileSync(0)).accessToken')
+```
+
+### Authentication
+
+- **Login:** `POST /auth/login` checks the password against a **scrypt** hash (salted, from Node's standard library) and returns a **JWT** that is valid for 1 hour.
+- **Tokens:** signed with HS256 and a secret from `JWT_SECRET`. When verifying, the algorithm and issuer are fixed, so `alg: none`, tampered, expired or foreign tokens are all rejected with 401.
+- **No user enumeration:** a wrong password and an unknown email get the same answer. An unknown email still runs a password check, so the response takes the same time.
+- **Identity module:** authentication is its own module (`identity/`) with the same layers as the others. Controllers only see a `CustomerId`, so the earlier `X-User-Id` demo header was replaced without touching any use case.
+- **Frontend storage:** the token is kept in `sessionStorage`, so it survives a reload but not closing the tab, and the app logs out when the API rejects it. Moving it to an httpOnly cookie would also hide it from JavaScript; that's on the roadmap.
 
 ### Frontend
 
@@ -53,15 +66,17 @@ For now, "login" means sending the header `X-User-Id: 25`. In the frontend you p
 All server data goes through one typed API client (`apps/web/src/api/client.ts`) and TanStack Query hooks. After each change, the hooks invalidate exactly the data that changed: cart, stock or orders.
 
 ```bash
-curl -X POST localhost:3000/cart/items -H 'X-User-Id: 25' -H 'Content-Type: application/json' -d '{"productId":101,"quantity":2}'
-curl -X POST localhost:3000/checkout -H 'X-User-Id: 25'
-curl -X POST localhost:3000/orders/1/payments -H 'X-User-Id: 25' -H 'Content-Type: application/json' -d '{"succeed":true}'
+curl -X POST localhost:3000/cart/items -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"productId":101,"quantity":2}'
+curl -X POST localhost:3000/checkout -H "Authorization: Bearer $TOKEN"
+curl -X POST localhost:3000/orders/1/payments -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"succeed":true}'
 ```
 
 ## Endpoints
 
 | Method | Path | Status |
 |---|---|---|
+| POST | `/auth/login` `{"email":"...","password":"..."}` | 200 token / 401 / 400 (no login needed) |
+| GET | `/auth/me` | 200 |
 | GET | `/products` | 200 (no login needed) |
 | GET | `/cart` | 200 |
 | POST | `/cart/items` `{"productId":101,"quantity":2}` | 201 new / 200 already in cart |
@@ -130,7 +145,8 @@ POST /orders/:id/payments
 
 ## Roadmap
 
-- [ ] JWT authentication instead of the `X-User-Id` header
+- [x] JWT authentication
+- [ ] Refresh tokens in an httpOnly cookie, and rate limiting on login
 - [x] React + TypeScript frontend (products, cart, checkout, order history)
 - [ ] OpenAPI / Swagger documentation
 - [ ] Outbox worker that publishes events asynchronously

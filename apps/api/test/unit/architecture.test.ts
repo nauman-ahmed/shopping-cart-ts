@@ -9,7 +9,7 @@ import { join, relative, sep } from 'node:path';
  * - Neither Domain nor Application imports a framework or a database driver
  */
 const SRC = join(__dirname, '..', '..', 'src');
-const MODULES = ['catalog', 'cart', 'inventory', 'ordering', 'payment', 'shared'];
+const MODULES = ['identity', 'catalog', 'cart', 'inventory', 'ordering', 'payment', 'shared'];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAddToCart, useProducts } from '../api/hooks';
+import { useSession } from '../api/session';
 import type { Product } from '../api/types';
 import { ErrorMessage, Loading, QuantityStepper } from '../components/ui';
 import { formatEuro } from '../format';
@@ -25,6 +26,7 @@ export function ProductsPage() {
 function ProductCard({ product }: { product: Product }) {
   const [quantity, setQuantity] = useState(1);
   const add = useAddToCart();
+  const { user } = useSession();
   const soldOut = product.available === 0;
 
   return (
@@ -42,13 +44,19 @@ function ProductCard({ product }: { product: Product }) {
           max={product.available}
           disabled={soldOut}
         />
-        <button
-          className="primary"
-          disabled={soldOut || add.isPending}
-          onClick={() => add.mutate({ productId: product.id, quantity }, { onSuccess: () => setQuantity(1) })}
-        >
-          {add.isPending ? 'Adding…' : 'Add to cart'}
-        </button>
+        {user ? (
+          <button
+            className="primary"
+            disabled={soldOut || add.isPending}
+            onClick={() => add.mutate({ productId: product.id, quantity }, { onSuccess: () => setQuantity(1) })}
+          >
+            {add.isPending ? 'Adding…' : 'Add to cart'}
+          </button>
+        ) : (
+          <Link to="/login" className="button primary">
+            Log in to buy
+          </Link>
+        )}
       </div>
       {add.isSuccess && (
         <p className="success" role="status">

@@ -1,9 +1,9 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useCart } from '../api/hooks';
-import { USERS, useSession } from '../api/session';
+import { useSession } from '../api/session';
 
 export function Layout() {
-  const { userId, switchUser } = useSession();
+  const { user, logout } = useSession();
   const { data: cart } = useCart();
   const count = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
 
@@ -22,16 +22,18 @@ export function Layout() {
           </NavLink>
           <NavLink to="/orders">Orders</NavLink>
         </nav>
-        <label className="user">
-          <span className="muted">Signed in as</span>
-          <select value={userId} onChange={(e) => switchUser(Number(e.target.value))}>
-            {USERS.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {user ? (
+          <div className="user">
+            <span className="muted">Hi, {user.name}</span>
+            <button type="button" onClick={logout}>
+              Log out
+            </button>
+          </div>
+        ) : (
+          <Link to="/login" className="button">
+            Log in
+          </Link>
+        )}
       </header>
       <main className="main">
         <Outlet />

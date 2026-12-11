@@ -3,8 +3,10 @@ DROP TABLE IF EXISTS outbox_events, payments, order_items, orders, cart_items, c
 DROP SEQUENCE IF EXISTS cart_ids, cart_item_ids, order_ids, payment_ids;
 
 CREATE TABLE users (
-    id   INTEGER PRIMARY KEY,
-    name TEXT    NOT NULL
+    id            INTEGER PRIMARY KEY,
+    name          TEXT    NOT NULL,
+    email         TEXT    NOT NULL UNIQUE,
+    password_hash TEXT    NOT NULL -- scrypt$N$r$p$salt$hash, never the password itself
 );
 
 CREATE TABLE products (
@@ -83,7 +85,10 @@ CREATE TABLE outbox_events (
 CREATE INDEX idx_outbox_unpublished ON outbox_events (published_at, id);
 
 -- demo data
-INSERT INTO users (id, name) VALUES (25, 'Anna'), (26, 'Ben');
+-- demo accounts: anna@example.com / anna-demo-password, ben@example.com / ben-demo-password
+INSERT INTO users (id, name, email, password_hash) VALUES
+    (25, 'Anna', 'anna@example.com', 'scrypt$16384$8$1$FnOeZleCmwnyrlaoKtnAxQ==$UpL2viwO0C6TPoTlhJ+g2QuqALIP4KGj8oB91TmmMT1V5z5PEg68DJZ67bQcCFrTvKSyoZwKxlNIrzvUm/ueuw=='),
+    (26, 'Ben', 'ben@example.com', 'scrypt$16384$8$1$SKgucWLrEiqom8PUG1NWXA==$G9SFr3ZWxvzQYOybzuS6oey4i0hZcWlXHeaXu41NfqUDhQpQvC1upWRjHgyibW1NToX9PBL1I5y2bn+RAS9ZOg==');
 INSERT INTO products (id, name, price) VALUES
     (101, 'Wireless Mouse', 2500),
     (102, 'Laptop', 99900),

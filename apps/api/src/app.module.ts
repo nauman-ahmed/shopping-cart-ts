@@ -2,6 +2,7 @@ import { Module, OnApplicationBootstrap } from '@nestjs/common';
 import { CartModule } from './cart/cart.module';
 import { CheckOutCartWhenOrderPlaced } from './cart/application/check-out-cart-when-order-placed';
 import { CatalogModule } from './catalog/catalog.module';
+import { IdentityModule } from './identity/identity.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { StockReservationHandler } from './inventory/application/stock-reservation-handler';
 import { OrderCancelled, OrderConfirmed, OrderPlaced } from './ordering/domain/events/order-events';
@@ -11,7 +12,7 @@ import { OutboxEventBus } from './shared/infrastructure/outbox-event-bus';
 import { SharedModule } from './shared/shared.module';
 
 @Module({
-  imports: [SharedModule, CatalogModule, CartModule, InventoryModule, OrderingModule, PaymentModule],
+  imports: [SharedModule, IdentityModule, CatalogModule, CartModule, InventoryModule, OrderingModule, PaymentModule],
 })
 export class AppModule implements OnApplicationBootstrap {
   constructor(

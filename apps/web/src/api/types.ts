@@ -57,3 +57,16 @@ export interface PaymentResult {
   paymentStatus: 'SUCCEEDED' | 'FAILED';
   orderStatus: OrderStatus;
 }
+
+export interface User {
+  id: number;
+  name: string;
+  email: string;
+}
+
+export interface LoginResult {
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: number;
+  user: User;
+}

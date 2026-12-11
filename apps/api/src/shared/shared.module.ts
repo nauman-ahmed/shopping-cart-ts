@@ -1,6 +1,4 @@
 import { Global, Inject, Module, OnModuleDestroy } from '@nestjs/common';
-import { CustomerGuard } from '../http/current-customer';
-import { UserDirectory } from '../identity/infrastructure/user-directory';
 import { Clock, systemClock } from './application/clock';
 import { Database } from './infrastructure/database';
 import { OutboxEventBus } from './infrastructure/outbox-event-bus';
@@ -16,10 +14,8 @@ export const CLOCK = Symbol('Clock');
     { provide: PgTransactionManager, useFactory: (db: Database) => new PgTransactionManager(db), inject: [Database] },
     { provide: OutboxEventBus, useFactory: (db: Database) => new OutboxEventBus(db), inject: [Database] },
     { provide: CLOCK, useValue: systemClock satisfies Clock },
-    { provide: UserDirectory, useFactory: (db: Database) => new UserDirectory(db), inject: [Database] },
-    CustomerGuard,
   ],
-  exports: [Database, PgTransactionManager, OutboxEventBus, CLOCK, UserDirectory, CustomerGuard],
+  exports: [Database, PgTransactionManager, OutboxEventBus, CLOCK],
 })
 export class SharedModule implements OnModuleDestroy {
   constructor(@Inject(Database) private readonly db: Database) {}

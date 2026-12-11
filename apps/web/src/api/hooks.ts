@@ -10,29 +10,37 @@ export const keys = {
   order: (userId: number, id: number) => ['orders', userId, id] as const,
 };
 
+/** The logged-in user's id, or 0 when logged out (queries that need a user are then disabled). */
+function useUserId(): number {
+  return useSession().user?.id ?? 0;
+}
+
 export function useProducts() {
   const { api } = useSession();
   return useQuery({ queryKey: keys.products, queryFn: api.products });
 }
 
 export function useCart() {
-  const { api, userId } = useSession();
-  return useQuery({ queryKey: keys.cart(userId), queryFn: api.cart });
+  const { api } = useSession();
+  const userId = useUserId();
+  return useQuery({ queryKey: keys.cart(userId), queryFn: api.cart, enabled: userId > 0 });
 }
 
 export function useOrders() {
-  const { api, userId } = useSession();
-  return useQuery({ queryKey: keys.orders(userId), queryFn: api.orders });
+  const { api } = useSession();
+  const userId = useUserId();
+  return useQuery({ queryKey: keys.orders(userId), queryFn: api.orders, enabled: userId > 0 });
 }
 
 export function useOrder(id: number) {
-  const { api, userId } = useSession();
-  return useQuery({ queryKey: keys.order(userId, id), queryFn: () => api.order(id) });
+  const { api } = useSession();
+  const userId = useUserId();
+  return useQuery({ queryKey: keys.order(userId, id), queryFn: () => api.order(id), enabled: userId > 0 });
 }
 
 function useInvalidate() {
   const queryClient = useQueryClient();
-  const { userId } = useSession();
+  const userId = useUserId();
   return {
     cart: () => queryClient.invalidateQueries({ queryKey: keys.cart(userId) }),
     stockAndOrders: () =>

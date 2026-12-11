@@ -1,4 +1,4 @@
-import type { Cart, CartItem, OrderDetail, OrderSummary, PaymentResult, PlacedOrder, Product } from './types';
+import type { Cart, CartItem, LoginResult, OrderDetail, OrderSummary, PaymentResult, PlacedOrder, Product } from './types';
 
 /** An error response from the API: { error: "INSUFFICIENT_STOCK", message: "...", ...details }. */
 export class ApiError extends Error {
@@ -15,16 +15,26 @@ export class ApiError extends Error {
 
 const BASE = import.meta.env.VITE_API_URL ?? '/api';
 
-export function createClient(userId: () => number, fetchImpl: typeof fetch = (...args) => fetch(...args)) {
+export interface ClientOptions {
+  token: () => string | null;
+  /** Called when the API rejects the token (expired or invalid), so the app can log out. */
+  onUnauthorized?: () => void;
+  fetchImpl?: typeof fetch;
+}
+
+export function createClient({ token, onUnauthorized, fetchImpl = (...args) => fetch(...args) }: ClientOptions) {
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const accessToken = token();
     const response = await fetchImpl(`${BASE}${path}`, {
       method,
       headers: {
-        'X-User-Id': String(userId()),
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+
+    if (response.status === 401 && accessToken) onUnauthorized?.();
 
     if (response.status === 204) return undefined as T;
     const json = await response.json().catch(() => null);
@@ -36,6 +46,7 @@ export function createClient(userId: () => number, fetchImpl: typeof fetch = (..
   }
 
   return {
+    login: (email: string, password: string) => request<LoginResult>('POST', '/auth/login', { email, password }),
     products: () => request<Product[]>('GET', '/products'),
     cart: () => request<Cart>('GET', '/cart'),
     addToCart: (productId: number, quantity: number) => request<CartItem>('POST', '/cart/items', { productId, quantity }),
