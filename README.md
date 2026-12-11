@@ -155,5 +155,4 @@ POST /orders/:id/payments
 - [x] React + TypeScript frontend (products, cart, checkout, order history)
 - [x] OpenAPI / Swagger documentation, checked by contract tests
 - [ ] Outbox worker that publishes events asynchronously
-- [ ] An AI feature behind a port, e.g. natural-language product search
 - [ ] Docker image for the API and a live demo
