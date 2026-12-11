@@ -2,15 +2,16 @@
 
 [![tests](https://github.com/nauman-ahmed/shopping-cart-ts/actions/workflows/tests.yml/badge.svg)](https://github.com/nauman-ahmed/shopping-cart-ts/actions/workflows/tests.yml)
 
-A shopping cart and checkout REST API built with **NestJS, TypeScript and PostgreSQL**, structured with **strict Domain-Driven Design**.
+A full-stack shop: a **React + TypeScript** frontend on top of a **NestJS + PostgreSQL** REST API, structured with **strict Domain-Driven Design**.
 
 It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping-cart-php). The domain model, the use cases and the HTTP API are the same; only the language and framework changed. Because the domain and application layers don't depend on any framework, they moved over almost one-to-one.
 
 ## Tech stack
 
+- **Frontend:** React 19, TypeScript, Vite, React Router, TanStack Query for server state, plain CSS with light and dark mode
 - **API:** NestJS 11, TypeScript (strict mode), Zod for request validation
 - **Database:** PostgreSQL with plain SQL through `pg`. There's no ORM, so the mapping between aggregates and tables is explicit.
-- **Tests:** Jest and Supertest, with 65 tests: unit, architecture and end-to-end against a real database
+- **Tests:** 65 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and 8 frontend tests with Vitest and Testing Library
 - **CI:** GitHub Actions with a PostgreSQL service container
 
 ## Run it
@@ -22,15 +23,34 @@ npm install
 cp apps/api/.env.example apps/api/.env     # adjust DATABASE_URL if needed
 cd apps/api
 npm run db:reset                           # tables + demo data
-npm run dev                                # http://localhost:3000
+npm run dev                                # API on http://localhost:3000
 npm test                                   # needs the shopping_cart_test database
 ```
+
+In a second terminal, start the frontend:
+
+```bash
+cd apps/web
+npm run dev                                # http://localhost:5173 (calls the API through Vite's /api proxy)
+npm test
+```
+
+If port 3000 is taken, start the API with `PORT=3001 npm run dev` and the frontend with `API_URL=http://localhost:3001 npm run dev`.
 
 **Demo data:**
 - Users: 25 (Anna) and 26 (Ben)
 - Products: 101 Wireless Mouse €25 (50 in stock), 102 Laptop €999 (1 in stock), 103 USB-C Cable €9 (0 in stock)
 
-For now, "login" means sending the header `X-User-Id: 25`. JWT authentication is the next step on the roadmap.
+For now, "login" means sending the header `X-User-Id: 25`. In the frontend you pick Anna or Ben in the header. JWT authentication is the next step on the roadmap.
+
+### Frontend
+
+- **Products:** stock badges, a quantity picker, and sold-out items disabled
+- **Cart:** change quantities, remove items, empty the cart, and see live totals with shipping
+- **Checkout:** creates the order and opens it. Errors from the API, such as "Not enough stock", are shown inline.
+- **Orders:** history with status badges, plus an order page where you can pay or simulate a failed payment
+
+All server data goes through one typed API client (`apps/web/src/api/client.ts`) and TanStack Query hooks. After each change, the hooks invalidate exactly the data that changed: cart, stock or orders.
 
 ```bash
 curl -X POST localhost:3000/cart/items -H 'X-User-Id: 25' -H 'Content-Type: application/json' -d '{"productId":101,"quantity":2}'
@@ -111,7 +131,7 @@ POST /orders/:id/payments
 ## Roadmap
 
 - [ ] JWT authentication instead of the `X-User-Id` header
-- [ ] React + TypeScript frontend (products, cart, checkout, order history)
+- [x] React + TypeScript frontend (products, cart, checkout, order history)
 - [ ] OpenAPI / Swagger documentation
 - [ ] Outbox worker that publishes events asynchronously
 - [ ] An AI feature behind a port, e.g. natural-language product search
