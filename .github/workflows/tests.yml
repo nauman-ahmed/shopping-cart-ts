@@ -46,6 +46,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Pull base images (Docker Hub sometimes times out, so retry)
+        run: |
+          for image in postgres:17 node:22-alpine; do
+            for attempt in 1 2 3 4 5; do docker pull -q "$image" && break; sleep $((attempt * 15)); done
+            docker image inspect "$image" > /dev/null
+          done
       - run: docker compose up -d --build --wait
       - name: Smoke test the running image
         run: |
