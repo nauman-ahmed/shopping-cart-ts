@@ -1,8 +1,9 @@
-import { randomBytes, scrypt as scryptCallback, ScryptOptions, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt as scryptCallback, ScryptOptions, timingSafeEqual } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { CustomerId } from '../../shared/domain/integer-id';
 import { Database } from '../../shared/infrastructure/database';
-import { IssuedToken, PasswordHasher, TokenService } from '../application/ports';
+import { IssuedToken, PasswordHasher, RefreshTokenSecrets, TokenService } from '../application/ports';
+import { RefreshToken, RefreshTokens } from '../domain/refresh-token';
 import { UserAccount, UserAccounts } from '../domain/user-account';
 
 const scrypt = (password: string, salt: Buffer, length: number, options: ScryptOptions) =>
@@ -29,7 +30,7 @@ export class ScryptPasswordHasher implements PasswordHasher {
 export class JwtTokenService implements TokenService {
   constructor(
     private readonly secret: string,
-    private readonly expiresIn = 3600,
+    private readonly expiresIn = 15 * 60, // short-lived: the refresh token renews it
   ) {
     if (secret.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');
   }
@@ -47,6 +48,56 @@ export class JwtTokenService implements TokenService {
     } catch {
       return null; // expired, tampered, wrong algorithm, malformed: all the same to the caller
     }
+  }
+}
+
+/** 256 random bits, so a fast SHA-256 is enough to store them safely (unlike passwords). */
+export class CryptoRefreshTokenSecrets implements RefreshTokenSecrets {
+  generate(): { token: string; hash: string } {
+    const token = randomBytes(32).toString('base64url');
+    return { token, hash: this.hash(token) };
+  }
+
+  hash(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+}
+
+type RefreshTokenRow = {
+  id: number;
+  family_id: number;
+  user_id: number;
+  token_hash: string;
+  expires_at: Date;
+  revoked_at: Date | null;
+  replaced_by: number | null;
+};
+
+export class PgRefreshTokens implements RefreshTokens {
+  constructor(private readonly db: Database) {}
+
+  nextId(): Promise<number> {
+    return this.db.nextId('refresh_token_ids');
+  }
+
+  async findByHashForUpdate(tokenHash: string): Promise<RefreshToken | null> {
+    const row = await this.db.one<RefreshTokenRow>('SELECT * FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE', [tokenHash]);
+    return row
+      ? RefreshToken.restore(row.id, row.family_id, new CustomerId(row.user_id), row.token_hash, row.expires_at, row.revoked_at, row.replaced_by)
+      : null;
+  }
+
+  async save(token: RefreshToken): Promise<void> {
+    await this.db.query(
+      `INSERT INTO refresh_tokens (id, family_id, user_id, token_hash, expires_at, revoked_at, replaced_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO UPDATE SET revoked_at = EXCLUDED.revoked_at, replaced_by = EXCLUDED.replaced_by`,
+      [token.id, token.familyId, token.userId.value, token.tokenHash, token.expiresAt, token.revokedAt, token.replacedBy],
+    );
+  }
+
+  async revokeFamily(familyId: number, now: Date): Promise<void> {
+    await this.db.query('UPDATE refresh_tokens SET revoked_at = $2 WHERE family_id = $1 AND revoked_at IS NULL', [familyId, now]);
   }
 }
 

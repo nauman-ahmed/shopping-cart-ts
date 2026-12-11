@@ -3,7 +3,7 @@ import { useCart } from '../api/hooks';
 import { useSession } from '../api/session';
 
 export function Layout() {
-  const { user, logout } = useSession();
+  const { user, checking, logout } = useSession();
   const { data: cart } = useCart();
   const count = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
 
@@ -29,7 +29,7 @@ export function Layout() {
               Log out
             </button>
           </div>
-        ) : (
+        ) : checking ? null : (
           <Link to="/login" className="button">
             Log in
           </Link>

@@ -11,7 +11,7 @@ It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping
 - **Frontend:** React 19, TypeScript, Vite, React Router, TanStack Query for server state, plain CSS with light and dark mode
 - **API:** NestJS 11, TypeScript (strict mode), Zod for request validation, OpenAPI docs with Swagger UI
 - **Database:** PostgreSQL with plain SQL through `pg`. There's no ORM, so the mapping between aggregates and tables is explicit.
-- **Tests:** 91 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
+- **Tests:** 108 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
 - **CI:** GitHub Actions with a PostgreSQL service container, plus a job that builds the Docker image and checks it starts
 - **Deployment:** one Docker image that serves the API and the React app; a Render Blueprint for a live demo
 
@@ -23,7 +23,7 @@ It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping
 docker compose up --build                  # shop on http://localhost:8080, API docs on /docs
 ```
 
-This starts PostgreSQL and the app. On first start the app creates the tables and the demo data; after that, restarts keep your carts and orders (`docker compose down -v` starts over). If a port is taken: `APP_PORT=8090 DB_PORT=55432 docker compose up --build`.
+This starts PostgreSQL and the app. On first start the app creates the tables and the demo data; after that, restarts keep your carts and orders (`docker compose down -v` starts over, which is also needed after pulling a version with new tables). If a port is taken: `APP_PORT=8090 DB_PORT=55432 docker compose up --build`.
 
 ### For development
 
@@ -61,11 +61,16 @@ TOKEN=$(curl -s -X POST localhost:3000/auth/login -H 'Content-Type: application/
 
 ### Authentication
 
-- **Login:** `POST /auth/login` checks the password against a **scrypt** hash (salted, from Node's standard library) and returns a **JWT** that is valid for 1 hour.
+- **Login:** `POST /auth/login` checks the password against a **scrypt** hash (salted, from Node's standard library) and returns a short-lived **JWT access token** (15 minutes) plus a **refresh token** in a cookie.
 - **Tokens:** signed with HS256 and a secret from `JWT_SECRET`. When verifying, the algorithm and issuer are fixed, so `alg: none`, tampered, expired or foreign tokens are all rejected with 401.
 - **No user enumeration:** a wrong password and an unknown email get the same answer. An unknown email still runs a password check, so the response takes the same time.
 - **Identity module:** authentication is its own module (`identity/`) with the same layers as the others. Controllers only see a `CustomerId`, so the earlier `X-User-Id` demo header was replaced without touching any use case.
-- **Frontend storage:** the token is kept in `sessionStorage`, so it survives a reload but not closing the tab, and the app logs out when the API rejects it. Moving it to an httpOnly cookie would also hide it from JavaScript; that's on the roadmap.
+- **Refresh tokens:** a random 256-bit token in an **httpOnly, SameSite=Strict** cookie (Secure in production), valid for 7 days. JavaScript can't read it, so an XSS bug can't steal it, and other sites can't make the browser send it. `POST /auth/refresh` exchanges it for a new access token.
+  - **Rotation:** every refresh replaces the token with a new one. The database stores only a SHA-256 hash, so a database leak doesn't leak usable tokens.
+  - **Reuse detection:** if an already rotated token comes back, someone has a copy of it, so the whole token family (that login) is revoked and both the thief and the user have to log in again.
+  - **No double spending:** the token row is locked (`SELECT … FOR UPDATE`), so of two parallel refreshes with the same token exactly one wins; an e2e test checks this.
+  - **Logout:** `POST /auth/logout` revokes the session and clears the cookie; other devices stay logged in.
+- **Frontend storage:** the access token is kept **in memory only**, never in `localStorage` or `sessionStorage`. After a reload the app calls `/auth/refresh` to restore the session. When the API rejects an expired access token, the client refreshes once and repeats the request, so users don't notice the 15-minute lifetime. Parallel requests share one refresh call, because sending the same refresh token twice would look like theft.
 
 ### Frontend
 
@@ -94,6 +99,7 @@ The `Dockerfile` builds one small image (Node 22 Alpine, production dependencies
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string |
 | `JWT_SECRET` | Signing key for login tokens, at least 32 characters (required in production) |
+| `COOKIE_SECURE` | Send the refresh cookie over HTTPS only; defaults to `true` when `NODE_ENV=production` |
 | `PORT` | Port to listen on (default 3000) |
 | `DB_SETUP` | `if-empty` creates the tables and demo data on a new database (the image's default); `reset` starts from the demo data on every start |
 | `WEB_DIST` | Folder with the React build to serve (set in the image) |
@@ -110,6 +116,8 @@ The docs are generated from the same **Zod schemas** that validate the requests.
 | Method | Path | Status |
 |---|---|---|
 | POST | `/auth/login` `{"email":"...","password":"..."}` | 200 token / 401 / 400 (no login needed) |
+| POST | `/auth/refresh` (refresh cookie) | 200 new token + new cookie / 401 |
+| POST | `/auth/logout` (refresh cookie) | 204 |
 | GET | `/auth/me` | 200 |
 | GET | `/products` | 200 (no login needed) |
 | GET | `/cart` | 200 |
@@ -180,7 +188,8 @@ POST /orders/:id/payments
 ## Roadmap
 
 - [x] JWT authentication
-- [ ] Refresh tokens in an httpOnly cookie, and rate limiting on login
+- [x] Refresh tokens in an httpOnly cookie, with rotation and reuse detection
+- [ ] Rate limiting on login
 - [x] React + TypeScript frontend (products, cart, checkout, order history)
 - [x] OpenAPI / Swagger documentation, checked by contract tests
 - [ ] Outbox worker that publishes events asynchronously

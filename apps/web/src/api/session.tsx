@@ -1,78 +1,87 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiClient, createClient } from './client';
-import type { User } from './types';
-
-interface StoredSession {
-  token: string;
-  user: User;
-  expiresAt: number; // ms since epoch
-}
+import type { LoginResult, User } from './types';
 
 interface Session {
   user: User | null;
+  /** True while the app checks on startup whether the refresh cookie still holds a session. */
+  checking: boolean;
   api: ApiClient;
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const SessionContext = createContext<Session | null>(null);
-const KEY = 'shop.session';
 
 /**
- * The access token lives in sessionStorage: it survives a page reload but not closing the tab.
- * (An httpOnly cookie would also hide it from JavaScript; see the README.)
+ * The access token is kept in memory only, never in localStorage or sessionStorage, so injected
+ * scripts cannot find it in storage. The long-lived refresh token is in an httpOnly cookie that
+ * JavaScript cannot read at all. After a reload the app calls /auth/refresh to get a new access
+ * token, and it does the same whenever the API rejects an expired one.
  */
-function load(): StoredSession | null {
-  try {
-    const stored = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as StoredSession | null;
-    return stored && stored.expiresAt > Date.now() ? stored : null;
-  } catch {
-    return null;
-  }
-}
-
-function save(session: StoredSession | null): void {
-  try {
-    if (session) sessionStorage.setItem(KEY, JSON.stringify(session));
-    else sessionStorage.removeItem(KEY);
-  } catch {
-    // storage unavailable: the session just won't survive a reload
-  }
-}
-
 export function SessionProvider({ children, api: injected }: { children: ReactNode; api?: ApiClient }) {
   const queryClient = useQueryClient();
-  const [session, setSession] = useState<StoredSession | null>(load);
+  const [user, setUser] = useState<User | null>(null);
+  const [checking, setChecking] = useState(true);
+  const tokenRef = useRef<string | null>(null);
+  const renewing = useRef<Promise<string | null> | null>(null);
+  const apiRef = useRef<ApiClient | null>(null);
 
-  const logout = useCallback(() => {
-    save(null);
-    setSession(null);
+  const signedOut = useCallback(() => {
+    tokenRef.current = null;
+    setUser(null);
     queryClient.clear(); // carts and orders belong to the previous user
   }, [queryClient]);
 
-  // the client reads the token through a ref, so one client instance always sends the current token
-  const tokenRef = useRef<string | null>(session?.token ?? null);
-  tokenRef.current = session?.token ?? null;
+  const signedIn = useCallback((result: LoginResult) => {
+    tokenRef.current = result.accessToken;
+    setUser(result.user);
+  }, []);
 
-  const api = useMemo(
-    () => injected ?? createClient({ token: () => tokenRef.current, onUnauthorized: logout }),
-    [injected, tokenRef, logout],
-  );
+  /**
+   * One refresh at a time: the server rotates the refresh token, and sending the same one twice
+   * looks like a stolen token and ends the session. Parallel callers share the request in flight.
+   */
+  const renewToken = useCallback(() => {
+    renewing.current ??= (apiRef.current as ApiClient)
+      .refresh()
+      .then((result) => {
+        signedIn(result);
+        return result.accessToken;
+      })
+      .catch(() => {
+        signedOut();
+        return null;
+      })
+      .finally(() => {
+        renewing.current = null;
+      });
+    return renewing.current;
+  }, [signedIn, signedOut]);
+
+  const api = useMemo(() => injected ?? createClient({ token: () => tokenRef.current, renewToken }), [injected, renewToken]);
+  apiRef.current = api;
+
+  useEffect(() => {
+    void renewToken().finally(() => setChecking(false));
+  }, [renewToken]);
 
   const login = useCallback(
     async (email: string, password: string) => {
       const result = await api.login(email, password);
-      const next = { token: result.accessToken, user: result.user, expiresAt: Date.now() + result.expiresIn * 1000 };
-      tokenRef.current = next.token;
-      save(next);
       queryClient.clear();
-      setSession(next);
+      signedIn(result);
     },
-    [api, tokenRef, queryClient],
+    [api, queryClient, signedIn],
   );
 
-  const value = useMemo<Session>(() => ({ user: session?.user ?? null, api, login, logout }), [session, api, login, logout]);
+  const logout = useCallback(async () => {
+    await api.logout().catch(() => undefined); // logged out locally even if the server is unreachable
+    signedOut();
+  }, [api, signedOut]);
+
+  const value = useMemo<Session>(() => ({ user, checking, api, login, logout }), [user, checking, api, login, logout]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

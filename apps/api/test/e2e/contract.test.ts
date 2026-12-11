@@ -27,6 +27,8 @@ describe('API contract (responses match the OpenAPI docs)', () => {
     expect(routes.sort()).toEqual(
       [
         'POST /auth/login',
+        'POST /auth/refresh',
+        'POST /auth/logout',
         'GET /auth/me',
         'GET /health',
         'GET /products',
@@ -44,7 +46,10 @@ describe('API contract (responses match the OpenAPI docs)', () => {
   });
 
   it('the happy path returns exactly the documented shapes', async () => {
-    matches(LoginResponse, (await api.raw().post('/auth/login').send(ANNA)).body);
+    const login = await api.raw().post('/auth/login').send(ANNA);
+    matches(LoginResponse, login.body);
+    const cookie = String(login.headers['set-cookie']?.[0]).split(';')[0] as string;
+    matches(LoginResponse, (await api.raw().post('/auth/refresh').set('Cookie', cookie)).body);
     matches(UserResponse, (await api.get('/auth/me', ANNA)).body);
     matches(HealthResponse, (await api.raw().get('/health')).body);
     matches(ProductListResponse, (await api.get('/products')).body);

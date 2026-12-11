@@ -17,16 +17,20 @@ const BASE = import.meta.env.VITE_API_URL ?? '/api';
 
 export interface ClientOptions {
   token: () => string | null;
-  /** Called when the API rejects the token (expired or invalid), so the app can log out. */
-  onUnauthorized?: () => void;
+  /**
+   * Called when the API rejects the access token (it lives only 15 minutes). Returns a new token,
+   * normally from POST /auth/refresh, and the request is sent once more; null means logged out.
+   */
+  renewToken?: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
 }
 
-export function createClient({ token, onUnauthorized, fetchImpl = (...args) => fetch(...args) }: ClientOptions) {
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export function createClient({ token, renewToken, fetchImpl = (...args) => fetch(...args) }: ClientOptions) {
+  async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
     const accessToken = token();
     const response = await fetchImpl(`${BASE}${path}`, {
       method,
+      credentials: 'same-origin', // sends the httpOnly refresh cookie to /auth/refresh and /auth/logout
       headers: {
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -34,7 +38,10 @@ export function createClient({ token, onUnauthorized, fetchImpl = (...args) => f
       body: body === undefined ? undefined : JSON.stringify(body),
     });
 
-    if (response.status === 401 && accessToken) onUnauthorized?.();
+    if (response.status === 401 && accessToken && !retried && renewToken && !path.startsWith('/auth/')) {
+      const renewed = await renewToken();
+      if (renewed) return request<T>(method, path, body, true);
+    }
 
     if (response.status === 204) return undefined as T;
     const json = await response.json().catch(() => null);
@@ -47,6 +54,9 @@ export function createClient({ token, onUnauthorized, fetchImpl = (...args) => f
 
   return {
     login: (email: string, password: string) => request<LoginResult>('POST', '/auth/login', { email, password }),
+    /** Uses the httpOnly refresh cookie; the server rotates it. */
+    refresh: () => request<LoginResult>('POST', '/auth/refresh'),
+    logout: () => request<void>('POST', '/auth/logout'),
     products: () => request<Product[]>('GET', '/products'),
     cart: () => request<Cart>('GET', '/cart'),
     addToCart: (productId: number, quantity: number) => request<CartItem>('POST', '/cart/items', { productId, quantity }),

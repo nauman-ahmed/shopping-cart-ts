@@ -27,6 +27,8 @@ services:
       DATABASE_URL: postgres://shop:shop@db:5432/shopping_cart
       # Only for running locally. Set a real secret (32+ characters) anywhere else.
       JWT_SECRET: ${JWT_SECRET:-local-docker-secret-not-for-production-use}
+      # plain HTTP on localhost; keep the default (true) behind HTTPS
+      COOKIE_SECURE: "false"
     ports:
       - "${APP_PORT:-8080}:3000"
 

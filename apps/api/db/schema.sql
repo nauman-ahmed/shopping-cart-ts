@@ -1,6 +1,6 @@
 -- Tables for the shopping cart API. Money is stored as integer cents.
-DROP TABLE IF EXISTS outbox_events, payments, order_items, orders, cart_items, carts, inventory, products, users CASCADE;
-DROP SEQUENCE IF EXISTS cart_ids, cart_item_ids, order_ids, payment_ids;
+DROP TABLE IF EXISTS refresh_tokens, outbox_events, payments, order_items, orders, cart_items, carts, inventory, products, users CASCADE;
+DROP SEQUENCE IF EXISTS cart_ids, cart_item_ids, order_ids, payment_ids, refresh_token_ids;
 
 CREATE TABLE users (
     id            INTEGER PRIMARY KEY,
@@ -8,6 +8,19 @@ CREATE TABLE users (
     email         TEXT    NOT NULL UNIQUE,
     password_hash TEXT    NOT NULL -- scrypt$N$r$p$salt$hash, never the password itself
 );
+
+-- Refresh tokens rotate on every use; tokens from one login share a family_id.
+CREATE SEQUENCE refresh_token_ids;
+CREATE TABLE refresh_tokens (
+    id          INTEGER     PRIMARY KEY,
+    family_id   INTEGER     NOT NULL,
+    user_id     INTEGER     NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    token_hash  TEXT        NOT NULL UNIQUE, -- SHA-256 of the token; the token itself is only in the cookie
+    expires_at  TIMESTAMPTZ NOT NULL,
+    revoked_at  TIMESTAMPTZ,
+    replaced_by INTEGER
+);
+CREATE INDEX idx_refresh_tokens_family ON refresh_tokens (family_id);
 
 CREATE TABLE products (
     id    INTEGER PRIMARY KEY,

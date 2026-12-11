@@ -7,7 +7,7 @@ describe('auth API', () => {
     const res = await api.raw().post('/auth/login').send(ANNA);
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ tokenType: 'Bearer', expiresIn: 3600, user: { id: 25, name: 'Anna', email: 'anna@example.com' } });
+    expect(res.body).toMatchObject({ tokenType: 'Bearer', expiresIn: 900, user: { id: 25, name: 'Anna', email: 'anna@example.com' } });
     expect(res.body.accessToken.split('.')).toHaveLength(3);
     expect(JSON.stringify(res.body)).not.toContain('password');
   });

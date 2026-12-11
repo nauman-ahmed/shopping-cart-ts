@@ -33,11 +33,12 @@ export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
         'Cart, checkout, orders and a fake payment provider, built with NestJS and strict Domain-Driven Design.',
         '',
         '**Try it:** call `POST /auth/login` with `anna@example.com` / `anna-demo-password`, copy the `accessToken`,',
-        'click **Authorize** and paste it. Money values are euros (e.g. `25` or `9.5`).',
+        'click **Authorize** and paste it. The access token lasts 15 minutes; `POST /auth/refresh` gives a new one using the cookie set at login. Money values are euros (e.g. `25` or `9.5`).',
       ].join('\n'),
     )
     .setVersion('1.0')
     .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' })
+    .addCookieAuth('refresh_token')
     .build();
   return SwaggerModule.createDocument(app, config);
 }

@@ -1,6 +1,9 @@
+import { Clock } from '../../shared/application/clock';
+import { TransactionManager } from '../../shared/application/transaction-manager';
 import { CustomerId } from '../../shared/domain/integer-id';
+import { InvalidRefreshToken, RefreshToken, RefreshTokens } from '../domain/refresh-token';
 import { InvalidCredentials, UserAccount, UserAccounts } from '../domain/user-account';
-import { PasswordHasher, TokenService } from './ports';
+import { PasswordHasher, RefreshTokenSecrets, TokenService } from './ports';
 
 export interface LoginResult {
   accessToken: string;
@@ -8,6 +11,15 @@ export interface LoginResult {
   expiresIn: number;
   user: { id: number; name: string; email: string };
 }
+
+/** The response body plus the refresh token, which the HTTP layer puts in an httpOnly cookie. */
+export interface Session {
+  body: LoginResult;
+  refreshToken: string;
+  refreshExpiresIn: number; // seconds
+}
+
+export const REFRESH_TOKEN_LIFETIME = 7 * 24 * 3600;
 
 export class AuthService {
   /** Checked when the email is unknown, so a failed login takes the same time either way. */
@@ -17,16 +29,60 @@ export class AuthService {
     private readonly users: UserAccounts,
     private readonly passwords: PasswordHasher,
     private readonly tokens: TokenService,
+    private readonly refreshTokens: RefreshTokens,
+    private readonly secrets: RefreshTokenSecrets,
+    private readonly transactions: TransactionManager,
+    private readonly clock: Clock,
+    private readonly refreshLifetime = REFRESH_TOKEN_LIFETIME,
   ) {}
 
-  async login(email: string, password: string): Promise<LoginResult> {
+  async login(email: string, password: string): Promise<Session> {
     const user = await this.users.findByEmail(email.trim().toLowerCase());
     const hash = user?.passwordHash ?? (await (this.dummyHash ??= this.passwords.hash('not-a-real-password')));
     const valid = await this.passwords.verify(password, hash);
     if (!user || !valid) throw new InvalidCredentials();
 
-    const { token, expiresIn } = this.tokens.issue(user.id.value);
-    return { accessToken: token, tokenType: 'Bearer', expiresIn, user: AuthService.profile(user) };
+    const { token, hash: tokenHash } = this.secrets.generate();
+    const refresh = RefreshToken.start(await this.refreshTokens.nextId(), user.id, tokenHash, this.clock.now(), this.refreshLifetime);
+    await this.refreshTokens.save(refresh);
+    return this.session(user, token);
+  }
+
+  /**
+   * Exchanges a refresh token for a new access token and a new refresh token (rotation).
+   * Reusing an old token revokes the whole family: the thief and the real user both have to log in again.
+   */
+  async refresh(refreshToken: string): Promise<Session> {
+    const outcome = await this.transactions.run(async () => {
+      const now = this.clock.now();
+      const current = await this.refreshTokens.findByHashForUpdate(this.secrets.hash(refreshToken));
+      if (!current) return null;
+      if (current.wasRotated()) {
+        await this.refreshTokens.revokeFamily(current.familyId, now);
+        return null;
+      }
+      if (!current.isUsable(now)) return null;
+
+      const user = await this.users.findById(current.userId);
+      if (!user) return null;
+
+      const { token, hash } = this.secrets.generate();
+      const next = current.rotate(await this.refreshTokens.nextId(), hash, now, this.refreshLifetime);
+      await this.refreshTokens.save(current);
+      await this.refreshTokens.save(next);
+      return { user, token };
+    });
+    // thrown after the transaction, so revoking a family on reuse is committed and not rolled back
+    if (!outcome) throw new InvalidRefreshToken();
+    return this.session(outcome.user, outcome.token);
+  }
+
+  /** Ends the session of this refresh token. Unknown or already ended tokens are ignored. */
+  async logout(refreshToken: string): Promise<void> {
+    await this.transactions.run(async () => {
+      const current = await this.refreshTokens.findByHashForUpdate(this.secrets.hash(refreshToken));
+      if (current) await this.refreshTokens.revokeFamily(current.familyId, this.clock.now());
+    });
   }
 
   /** Returns the customer for a valid token of a user that still exists, otherwise null. */
@@ -40,6 +96,15 @@ export class AuthService {
   async profile(customerId: CustomerId) {
     const user = await this.users.findById(customerId);
     return user ? AuthService.profile(user) : null;
+  }
+
+  private session(user: UserAccount, refreshToken: string): Session {
+    const { token, expiresIn } = this.tokens.issue(user.id.value);
+    return {
+      body: { accessToken: token, tokenType: 'Bearer', expiresIn, user: AuthService.profile(user) },
+      refreshToken,
+      refreshExpiresIn: this.refreshLifetime,
+    };
   }
 
   private static profile(user: UserAccount) {

@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { Response } from 'express';
 import { CartAlreadyCheckedOut, CartItemNotFound, EmptyCart, ProductNotInCatalog } from '../cart/domain/cart-errors';
+import { InvalidRefreshToken } from '../identity/domain/refresh-token';
 import { InvalidCredentials } from '../identity/domain/user-account';
 import { InsufficientStock } from '../inventory/domain/stock';
 import { CannotPlaceEmptyOrder, InvalidOrderStateTransition, OrderBelongsToAnotherCustomer, OrderNotFound } from '../ordering/domain/order-errors';
@@ -15,6 +16,7 @@ const DOMAIN_ERRORS: Array<[ErrorClass, number, string]> = [
   [EmptyCart, 400, 'EMPTY_CART'],
   [CannotPlaceEmptyOrder, 400, 'EMPTY_CART'],
   [InvalidCredentials, 401, 'INVALID_CREDENTIALS'],
+  [InvalidRefreshToken, 401, 'INVALID_REFRESH_TOKEN'],
   [OrderBelongsToAnotherCustomer, 403, 'FORBIDDEN'],
   [ProductNotInCatalog, 404, 'PRODUCT_NOT_FOUND'],
   [CartItemNotFound, 404, 'ITEM_NOT_FOUND'],
