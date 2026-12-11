@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CartItemResponse, CartResponse } from '../../src/cart/ui/cart.schemas';
 import { ProductListResponse } from '../../src/catalog/ui/product.schemas';
+import { HealthResponse } from '../../src/http/health.controller';
 import { ErrorBody } from '../../src/http/openapi';
 import { LoginResponse, UserResponse } from '../../src/identity/ui/auth.schemas';
 import { OrderDetailResponse, OrderListResponse, PlacedOrderResponse } from '../../src/ordering/ui/order.schemas';
@@ -27,6 +28,7 @@ describe('API contract (responses match the OpenAPI docs)', () => {
       [
         'POST /auth/login',
         'GET /auth/me',
+        'GET /health',
         'GET /products',
         'GET /cart',
         'POST /cart/items',
@@ -44,6 +46,7 @@ describe('API contract (responses match the OpenAPI docs)', () => {
   it('the happy path returns exactly the documented shapes', async () => {
     matches(LoginResponse, (await api.raw().post('/auth/login').send(ANNA)).body);
     matches(UserResponse, (await api.get('/auth/me', ANNA)).body);
+    matches(HealthResponse, (await api.raw().get('/health')).body);
     matches(ProductListResponse, (await api.get('/products')).body);
 
     const added = await api.post('/cart/items', ANNA, { productId: MOUSE, quantity: 2 });

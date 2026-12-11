@@ -41,3 +41,17 @@ jobs:
       - run: npm ci
       - run: npm test --workspace @shop/web
       - run: npm run build --workspace @shop/web
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait
+      - name: Smoke test the running image
+        run: |
+          curl -fsS http://localhost:8080/health
+          curl -fsS http://localhost:8080/api/products | grep -q 'Wireless Mouse'
+          curl -fsS -H 'Accept: text/html' http://localhost:8080/cart | grep -q 'id="root"'
+          curl -fsS -o /dev/null http://localhost:8080/docs
+      - if: failure()
+        run: docker compose logs

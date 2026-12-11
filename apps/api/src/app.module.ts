@@ -2,6 +2,7 @@ import { Module, OnApplicationBootstrap } from '@nestjs/common';
 import { CartModule } from './cart/cart.module';
 import { CheckOutCartWhenOrderPlaced } from './cart/application/check-out-cart-when-order-placed';
 import { CatalogModule } from './catalog/catalog.module';
+import { HealthController } from './http/health.controller';
 import { IdentityModule } from './identity/identity.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { StockReservationHandler } from './inventory/application/stock-reservation-handler';
@@ -13,6 +14,7 @@ import { SharedModule } from './shared/shared.module';
 
 @Module({
   imports: [SharedModule, IdentityModule, CatalogModule, CartModule, InventoryModule, OrderingModule, PaymentModule],
+  controllers: [HealthController],
 })
 export class AppModule implements OnApplicationBootstrap {
   constructor(

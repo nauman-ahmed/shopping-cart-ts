@@ -11,12 +11,23 @@ It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping
 - **Frontend:** React 19, TypeScript, Vite, React Router, TanStack Query for server state, plain CSS with light and dark mode
 - **API:** NestJS 11, TypeScript (strict mode), Zod for request validation, OpenAPI docs with Swagger UI
 - **Database:** PostgreSQL with plain SQL through `pg`. There's no ORM, so the mapping between aggregates and tables is explicit.
-- **Tests:** 83 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
-- **CI:** GitHub Actions with a PostgreSQL service container
+- **Tests:** 91 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
+- **CI:** GitHub Actions with a PostgreSQL service container, plus a job that builds the Docker image and checks it starts
+- **Deployment:** one Docker image that serves the API and the React app; a Render Blueprint for a live demo
 
 ## Run it
 
-You need Node 20+ and PostgreSQL. Use a local install, or `docker compose up -d`.
+### With Docker (quickest)
+
+```bash
+docker compose up --build                  # shop on http://localhost:8080, API docs on /docs
+```
+
+This starts PostgreSQL and the app. On first start the app creates the tables and the demo data; after that, restarts keep your carts and orders (`docker compose down -v` starts over). If a port is taken: `APP_PORT=8090 DB_PORT=55432 docker compose up --build`.
+
+### For development
+
+You need Node 20+ and PostgreSQL. Use a local install, or `docker compose up -d db`.
 
 ```bash
 npm install
@@ -70,6 +81,24 @@ curl -X POST localhost:3000/cart/items -H "Authorization: Bearer $TOKEN" -H 'Con
 curl -X POST localhost:3000/checkout -H "Authorization: Bearer $TOKEN"
 curl -X POST localhost:3000/orders/1/payments -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"succeed":true}'
 ```
+
+## Deployment
+
+The `Dockerfile` builds one small image (Node 22 Alpine, production dependencies only, runs as a non-root user):
+
+- The **API also serves the built React app**. The frontend calls `/api/...`, exactly as behind the Vite dev proxy, so the same build works locally and in production. A browser reload on a page such as `/cart` gets `index.html`, and React Router takes over.
+- `GET /health` checks the database connection; Docker's `HEALTHCHECK` and the hosting platform use it.
+- Settings come from environment variables:
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string |
+| `JWT_SECRET` | Signing key for login tokens, at least 32 characters (required in production) |
+| `PORT` | Port to listen on (default 3000) |
+| `DB_SETUP` | `if-empty` creates the tables and demo data on a new database (the image's default); `reset` starts from the demo data on every start |
+| `WEB_DIST` | Folder with the React build to serve (set in the image) |
+
+**Live demo on Render:** `render.yaml` describes the web service and a PostgreSQL database. In the Render dashboard choose *New → Blueprint* and pick this repository; Render generates `JWT_SECRET`, connects the database and deploys every push to `main`. On the free plan the service sleeps when idle, so the first request after a while takes a few seconds.
 
 ## Endpoints
 
@@ -155,4 +184,4 @@ POST /orders/:id/payments
 - [x] React + TypeScript frontend (products, cart, checkout, order history)
 - [x] OpenAPI / Swagger documentation, checked by contract tests
 - [ ] Outbox worker that publishes events asynchronously
-- [ ] Docker image for the API and a live demo
+- [x] Docker image and a Render Blueprint for a live demo
