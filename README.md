@@ -6,6 +6,12 @@ A full-stack shop: a **React + TypeScript** frontend on top of a **NestJS + Post
 
 It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping-cart-php). The domain model, the use cases and the HTTP API are the same; only the language and framework changed. Because the domain and application layers don't depend on any framework, they moved over almost one-to-one.
 
+## Demo
+
+[![Demo: browsing, cart, checkout, payment, a failed payment, login rate limiting and the API docs](docs/demo.gif)](docs/demo.mp4)
+
+A 100-second walkthrough with captions: logging in, cart and checkout, paying, a failed payment that releases its stock, staying logged in after a reload, login rate limiting and the OpenAPI docs. [Watch the MP4](docs/demo.mp4) for full quality.
+
 ## Tech stack
 
 - **Frontend:** React 19, TypeScript, Vite, React Router, TanStack Query for server state, plain CSS with light and dark mode
