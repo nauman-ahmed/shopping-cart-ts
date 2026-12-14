@@ -1,6 +1,7 @@
 import { Clock } from '../../shared/application/clock';
 import { TransactionManager } from '../../shared/application/transaction-manager';
 import { CustomerId } from '../../shared/domain/integer-id';
+import { LoginFailures, LoginThrottle } from '../domain/login-throttle';
 import { InvalidRefreshToken, RefreshToken, RefreshTokens } from '../domain/refresh-token';
 import { InvalidCredentials, UserAccount, UserAccounts } from '../domain/user-account';
 import { PasswordHasher, RefreshTokenSecrets, TokenService } from './ports';
@@ -33,14 +34,38 @@ export class AuthService {
     private readonly secrets: RefreshTokenSecrets,
     private readonly transactions: TransactionManager,
     private readonly clock: Clock,
+    private readonly failures: LoginFailures,
+    private readonly throttle = new LoginThrottle(),
     private readonly refreshLifetime = REFRESH_TOKEN_LIFETIME,
   ) {}
 
-  async login(email: string, password: string): Promise<Session> {
-    const user = await this.users.findByEmail(email.trim().toLowerCase());
+  /**
+   * Checks the password, rate-limited per email + IP address and per IP address. The limit is
+   * checked before the password and applies the same to unknown emails, so it reveals nothing.
+   *
+   * Every attempt is first recorded as a failure, inside a per-IP lock, and forgiven only when the
+   * password is right. So parallel requests cannot slip past the limit between check and record.
+   */
+  async login(email: string, password: string, ip: string): Promise<Session> {
+    const normalized = email.trim().toLowerCase();
+    await this.transactions.run(async () => {
+      await this.failures.lock(ip);
+      const now = this.clock.now();
+      const since = this.throttle.windowStart(now);
+      this.throttle.check(
+        await this.failures.countForAccountAndIp(normalized, ip, since),
+        await this.failures.countForIp(ip, since),
+        now,
+      );
+      await this.failures.prune(since);
+      await this.failures.record(normalized, ip, now);
+    });
+
+    const user = await this.users.findByEmail(normalized);
     const hash = user?.passwordHash ?? (await (this.dummyHash ??= this.passwords.hash('not-a-real-password')));
     const valid = await this.passwords.verify(password, hash);
     if (!user || !valid) throw new InvalidCredentials();
+    await this.failures.clear(normalized, ip);
 
     const { token, hash: tokenHash } = this.secrets.generate();
     const refresh = RefreshToken.start(await this.refreshTokens.nextId(), user.id, tokenHash, this.clock.now(), this.refreshLifetime);

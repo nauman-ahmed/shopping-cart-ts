@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { Response } from 'express';
 import { CartAlreadyCheckedOut, CartItemNotFound, EmptyCart, ProductNotInCatalog } from '../cart/domain/cart-errors';
+import { TooManyLoginAttempts } from '../identity/domain/login-throttle';
 import { InvalidRefreshToken } from '../identity/domain/refresh-token';
 import { InvalidCredentials } from '../identity/domain/user-account';
 import { InsufficientStock } from '../inventory/domain/stock';
@@ -26,6 +27,7 @@ const DOMAIN_ERRORS: Array<[ErrorClass, number, string]> = [
   [InvalidOrderStateTransition, 409, 'INVALID_ORDER_STATE'],
   [CartAlreadyCheckedOut, 409, 'CART_CHECKED_OUT'],
   [ConcurrencyConflict, 409, 'CONCURRENT_MODIFICATION'],
+  [TooManyLoginAttempts, 429, 'TOO_MANY_LOGIN_ATTEMPTS'],
 ];
 
 const HTTP_CODES: Record<number, string> = {
@@ -49,6 +51,7 @@ export class ErrorFilter implements ExceptionFilter {
     if (exception instanceof DomainError) {
       const match = DOMAIN_ERRORS.find(([type]) => exception instanceof type);
       const [status, code] = match ? [match[1], match[2]] : [422, 'BUSINESS_RULE_VIOLATION'];
+      if (exception instanceof TooManyLoginAttempts) response.setHeader('Retry-After', String(exception.retryAfterSeconds));
       response.status(status).json({ error: code, message: exception.message, ...exception.context() });
       return;
     }

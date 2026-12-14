@@ -1,5 +1,5 @@
 -- Tables for the shopping cart API. Money is stored as integer cents.
-DROP TABLE IF EXISTS refresh_tokens, outbox_events, payments, order_items, orders, cart_items, carts, inventory, products, users CASCADE;
+DROP TABLE IF EXISTS login_failures, refresh_tokens, outbox_events, payments, order_items, orders, cart_items, carts, inventory, products, users CASCADE;
 DROP SEQUENCE IF EXISTS cart_ids, cart_item_ids, order_ids, payment_ids, refresh_token_ids;
 
 CREATE TABLE users (
@@ -21,6 +21,16 @@ CREATE TABLE refresh_tokens (
     replaced_by INTEGER
 );
 CREATE INDEX idx_refresh_tokens_family ON refresh_tokens (family_id);
+
+-- Failed logins of the last 15 minutes, for rate limiting (see LoginThrottle). Never the password.
+CREATE TABLE login_failures (
+    id        BIGSERIAL   PRIMARY KEY,
+    email     TEXT        NOT NULL,
+    ip        TEXT        NOT NULL,
+    failed_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX idx_login_failures_ip ON login_failures (ip, failed_at);
+CREATE INDEX idx_login_failures_email_ip ON login_failures (email, ip, failed_at);
 
 CREATE TABLE products (
     id    INTEGER PRIMARY KEY,

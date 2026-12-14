@@ -4,6 +4,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { CurrentCustomer, CustomerGuard } from '../../http/current-customer';
 import { Fails, RequestBody, Responds } from '../../http/openapi';
+import { clientIp } from '../../http/client-ip';
 import { ZodBody } from '../../http/pipes';
 import { clearRefreshCookie, readRefreshCookie, REFRESH_COOKIE, setRefreshCookie } from '../../http/refresh-cookie';
 import { CustomerId } from '../../shared/domain/integer-id';
@@ -25,8 +26,13 @@ export class AuthController {
   @Responds(200, 'Logged in', LoginResponse)
   @Fails(400, 'Missing or invalid fields (INVALID_INPUT)')
   @Fails(401, 'Wrong email or password (INVALID_CREDENTIALS); the same answer for both')
-  async login(@Body(new ZodBody(LoginRequest)) body: z.infer<typeof LoginRequest>, @Res({ passthrough: true }) res: Response) {
-    return AuthController.respond(res, await this.auth.login(body.email, body.password));
+  @Fails(429, 'Too many failed logins (TOO_MANY_LOGIN_ATTEMPTS): 5 per email and IP address, 20 per IP address, in 15 minutes. The Retry-After header and retryAfterSeconds say when to try again.')
+  async login(
+    @Body(new ZodBody(LoginRequest)) body: z.infer<typeof LoginRequest>,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return AuthController.respond(res, await this.auth.login(body.email, body.password, clientIp(req)));
   }
 
   @Post('refresh')

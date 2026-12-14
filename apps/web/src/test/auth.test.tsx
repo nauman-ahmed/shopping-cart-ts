@@ -35,6 +35,22 @@ describe('login', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Email or password is wrong');
   });
 
+  it('tells the user when too many logins failed', async () => {
+    renderApp(
+      '/login',
+      fakeApi({
+        login: async () => {
+          throw new ApiError(429, 'TOO_MANY_LOGIN_ATTEMPTS', 'Too many failed logins. Try again in 15 minutes.', { retryAfterSeconds: 900 });
+        },
+      }),
+      { loggedIn: false },
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue as Anna' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many failed logins. Try again in 15 minutes.');
+  });
+
   it('asks logged-out visitors to log in before buying', async () => {
     renderApp('/', fakeApi({ products: async () => [{ id: 101, name: 'Wireless Mouse', price: 25, available: 50 }] }), { loggedIn: false });
 

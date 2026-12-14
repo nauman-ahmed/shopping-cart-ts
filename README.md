@@ -11,7 +11,7 @@ It's a port of my [PHP/Symfony version](https://github.com/nauman-ahmed/shopping
 - **Frontend:** React 19, TypeScript, Vite, React Router, TanStack Query for server state, plain CSS with light and dark mode
 - **API:** NestJS 11, TypeScript (strict mode), Zod for request validation, OpenAPI docs with Swagger UI
 - **Database:** PostgreSQL with plain SQL through `pg`. There's no ORM, so the mapping between aggregates and tables is explicit.
-- **Tests:** 108 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
+- **Tests:** 125 API tests with Jest and Supertest (unit, architecture, end-to-end against a real database) and frontend tests with Vitest and Testing Library
 - **CI:** GitHub Actions with a PostgreSQL service container, plus a job that builds the Docker image and checks it starts
 - **Deployment:** one Docker image that serves the API and the React app; a Render Blueprint for a live demo
 
@@ -70,6 +70,12 @@ TOKEN=$(curl -s -X POST localhost:3000/auth/login -H 'Content-Type: application/
   - **Reuse detection:** if an already rotated token comes back, someone has a copy of it, so the whole token family (that login) is revoked and both the thief and the user have to log in again.
   - **No double spending:** the token row is locked (`SELECT … FOR UPDATE`), so of two parallel refreshes with the same token exactly one wins; an e2e test checks this.
   - **Logout:** `POST /auth/logout` revokes the session and clears the cookie; other devices stay logged in.
+- **Rate limiting:** failed logins are limited to **5 per email and IP address** and **20 per IP address** in a sliding 15-minute window. Above that, `POST /auth/login` answers `429 TOO_MANY_LOGIN_ATTEMPTS` with a `Retry-After` header.
+  - **No lockout attacks:** the account limit is per email *and* IP, so nobody can lock a real user out of their account from elsewhere. The per-IP limit catches one address trying many emails.
+  - **No user enumeration:** the limit is checked before the password and works the same for unknown emails.
+  - **Race-free:** each attempt is recorded before the password check, under a per-IP PostgreSQL advisory lock, and removed if the password is right. Of 12 parallel wrong guesses exactly 5 are checked; an e2e test proves this and fails when the lock is removed.
+  - **Shared by all instances:** failures live in PostgreSQL (email, IP address and time only, never the password), not in one process's memory.
+  - **Behind a proxy:** set `TRUST_PROXY` to the number of proxy hops so the real visitor IP is used. Without it, `X-Forwarded-For` is ignored, because clients can fake it.
 - **Frontend storage:** the access token is kept **in memory only**, never in `localStorage` or `sessionStorage`. After a reload the app calls `/auth/refresh` to restore the session. When the API rejects an expired access token, the client refreshes once and repeats the request, so users don't notice the 15-minute lifetime. Parallel requests share one refresh call, because sending the same refresh token twice would look like theft.
 
 ### Frontend
@@ -99,6 +105,7 @@ The `Dockerfile` builds one small image (Node 22 Alpine, production dependencies
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string |
 | `JWT_SECRET` | Signing key for login tokens, at least 32 characters (required in production) |
+| `TRUST_PROXY` | Number of proxies in front of the app (e.g. `1` behind a load balancer), so rate limiting sees the visitor's IP; unset means none |
 | `COOKIE_SECURE` | Send the refresh cookie over HTTPS only; defaults to `true` when `NODE_ENV=production` |
 | `PORT` | Port to listen on (default 3000) |
 | `DB_SETUP` | `if-empty` creates the tables and demo data on a new database (the image's default); `reset` starts from the demo data on every start |
@@ -115,7 +122,7 @@ The docs are generated from the same **Zod schemas** that validate the requests.
 
 | Method | Path | Status |
 |---|---|---|
-| POST | `/auth/login` `{"email":"...","password":"..."}` | 200 token / 401 / 400 (no login needed) |
+| POST | `/auth/login` `{"email":"...","password":"..."}` | 200 token / 401 / 400 / 429 (no login needed) |
 | POST | `/auth/refresh` (refresh cookie) | 200 new token + new cookie / 401 |
 | POST | `/auth/logout` (refresh cookie) | 204 |
 | GET | `/auth/me` | 200 |
@@ -189,7 +196,7 @@ POST /orders/:id/payments
 
 - [x] JWT authentication
 - [x] Refresh tokens in an httpOnly cookie, with rotation and reuse detection
-- [ ] Rate limiting on login
+- [x] Rate limiting on login
 - [x] React + TypeScript frontend (products, cart, checkout, order history)
 - [x] OpenAPI / Swagger documentation, checked by contract tests
 - [ ] Outbox worker that publishes events asynchronously

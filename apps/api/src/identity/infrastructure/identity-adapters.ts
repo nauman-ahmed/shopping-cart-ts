@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { CustomerId } from '../../shared/domain/integer-id';
 import { Database } from '../../shared/infrastructure/database';
 import { IssuedToken, PasswordHasher, RefreshTokenSecrets, TokenService } from '../application/ports';
+import { FailureWindow, LoginFailures } from '../domain/login-throttle';
 import { RefreshToken, RefreshTokens } from '../domain/refresh-token';
 import { UserAccount, UserAccounts } from '../domain/user-account';
 
@@ -98,6 +99,42 @@ export class PgRefreshTokens implements RefreshTokens {
 
   async revokeFamily(familyId: number, now: Date): Promise<void> {
     await this.db.query('UPDATE refresh_tokens SET revoked_at = $2 WHERE family_id = $1 AND revoked_at IS NULL', [familyId, now]);
+  }
+}
+
+type WindowRow = { count: string; oldest: Date | null };
+
+export class PgLoginFailures implements LoginFailures {
+  constructor(private readonly db: Database) {}
+
+  async lock(ip: string): Promise<void> {
+    if (!this.db.inTransaction()) throw new Error('lock() needs a transaction');
+    await this.db.query(`SELECT pg_advisory_xact_lock(hashtext('login:' || $1))`, [ip]);
+  }
+
+  countForAccountAndIp(email: string, ip: string, since: Date): Promise<FailureWindow> {
+    return this.window('email = $1 AND ip = $2 AND failed_at > $3', [email, ip, since]);
+  }
+
+  countForIp(ip: string, since: Date): Promise<FailureWindow> {
+    return this.window('ip = $1 AND failed_at > $2', [ip, since]);
+  }
+
+  async record(email: string, ip: string, at: Date): Promise<void> {
+    await this.db.query('INSERT INTO login_failures (email, ip, failed_at) VALUES ($1, $2, $3)', [email, ip, at]);
+  }
+
+  async clear(email: string, ip: string): Promise<void> {
+    await this.db.query('DELETE FROM login_failures WHERE email = $1 AND ip = $2', [email, ip]);
+  }
+
+  async prune(before: Date): Promise<void> {
+    await this.db.query('DELETE FROM login_failures WHERE failed_at <= $1', [before]);
+  }
+
+  private async window(where: string, params: unknown[]): Promise<FailureWindow> {
+    const row = await this.db.one<WindowRow>(`SELECT count(*) AS count, min(failed_at) AS oldest FROM login_failures WHERE ${where}`, params);
+    return { count: Number(row?.count ?? 0), oldest: row?.oldest ?? null };
   }
 }
 

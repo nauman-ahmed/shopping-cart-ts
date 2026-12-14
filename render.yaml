@@ -15,6 +15,9 @@ services:
         generateValue: true
       - key: DB_SETUP
         value: if-empty
+      # Render's load balancer adds the visitor's IP to X-Forwarded-For; trust that one hop
+      - key: TRUST_PROXY
+        value: "1"
 
 databases:
   - name: shopping-cart-db
